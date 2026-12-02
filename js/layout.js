@@ -2,6 +2,10 @@
    Sdílí generátor PDF, čtečka archů i náhled. Funguje v prohlížeči, ve workeru i v Node. */
 (function (root) {
   'use strict';
+  const FontW = root.FontW || (typeof require !== 'undefined' && require('./fontw.js'));
+  const LAYOUT_VER = 2; // zvýšit při každé změně rozmístění prvků archu
+  const QSIZE = 9;      // velikost písma otázek (pt)
+  const QLINE = 3.9;    // řádkování otázek (mm)
 
   const PAPER = { A4: { w: 210, h: 297 }, A5: { w: 148, h: 210 } };
   const B = 5;          // velikost zaškrtávacího políčka
@@ -53,15 +57,55 @@
     return null;
   }
 
-  // Blok jedné úlohy v souřadnicích relativních k jeho levému hornímu rohu
-  function block(t, colW, fullW) {
+  // zalomení textu na danou šířku (mm)
+  function wrap(text, maxW, size) {
+    const out = [];
+    for (const para of String(text || '').replace(/\r/g, '').split('\n')) {
+      const words = para.split(/\s+/).filter(Boolean);
+      if (!words.length) { out.push(''); continue; }
+      let line = '';
+      for (let w of words) {
+        while (FontW.width(w, size) > maxW) {
+          let k = w.length; while (k > 1 && FontW.width(w.slice(0, k), size) > maxW) k--;
+          if (line) { out.push(line); line = ''; }
+          out.push(w.slice(0, k)); w = w.slice(k);
+        }
+        const tryL = line ? line + ' ' + w : w;
+        if (FontW.width(tryL, size) <= maxW) line = tryL; else { out.push(line); line = w; }
+      }
+      if (line) out.push(line);
+    }
+    while (out.length && out[out.length - 1] === '') out.pop();
+    return out;
+  }
+
+  // Blok úlohy včetně případného znění otázky nad políčky
+  function block(t, colW, fullW, withText) {
+    const b = blockCore(t, colW, fullW);
+    const txt = withText ? String(t.text || '').trim() : '';
+    if (!txt) return b;
+    const w = b.full ? fullW : colW;
+    const lines = wrap(txt, w - NUMW, QSIZE);
+    const th = lines.length * QLINE + 1.2;
+    const el = { boxes: [], texts: [], writes: [], lines: [] };
+    // číslo úlohy patří k prvnímu řádku otázky
+    for (const k of Object.keys(el)) for (const e of b.el[k]) {
+      if (k === 'texts' && e.isNum) continue;
+      el[k].push(Object.assign({}, e, { y: e.y + th }));
+    }
+    el.texts.push({ x: 0, y: 3.2, t: String(t.label) + '.', size: 10, bold: true, isNum: true });
+    lines.forEach((l, i) => el.texts.push({ x: NUMW, y: 3.1 + i * QLINE, t: l, size: QSIZE }));
+    return { w: Math.max(b.w, w), h: b.h + th, full: b.full, el };
+  }
+
+  function blockCore(t, colW, fullW) {
     const el = { boxes: [], texts: [], writes: [], lines: [] };
     const label = String(t.label);
     if (t.type === 'word' || t.type === 'open') {
       const full = t.type === 'open' || !!t.wide;
       const w = full ? fullW : colW;
       const h = t.type === 'open' ? Math.max(15, +t.height || 30) : 10;
-      el.texts.push({ x: 0, y: 5.6, t: label + '.', size: 10, bold: true });
+      el.texts.push({ x: 0, y: 5.6, t: label + '.', size: 10, bold: true, isNum: true });
       el.writes.push({ x: NUMW, y: 0, w: w - NUMW, h, task: t.id });
       return { w, h, full, el };
     }
@@ -80,7 +124,7 @@
         colX.push(x);
       }
       const wTop = 7;   // řádek pro ručně psané číslice
-      el.texts.push({ x: 0, y: 4.5, t: label + '.', size: 10, bold: true });
+      el.texts.push({ x: 0, y: 4.5, t: label + '.', size: 10, bold: true, isNum: true });
       for (let c = 0; c < cols; c++) {
         const isSign = sign && c === 0;
         if (!isSign) el.lines.push({ x: colX[c] + 0.5, y: 0.5, w: COLP - 1, h: 6, dash: true });
@@ -107,7 +151,7 @@
     const g = gridSpec(t);
     const sub = g.rowLabels ? SUBW : 0;
     const x0 = NUMW + sub;
-    el.texts.push({ x: 0, y: HDR + ROW / 2 + 1.4, t: label + '.', size: 10, bold: true });
+    el.texts.push({ x: 0, y: HDR + ROW / 2 + 1.4, t: label + '.', size: 10, bold: true, isNum: true });
     if (g.note) el.texts.push({ x: x0 - 1, y: 3.2, t: g.note, size: 6, align: 'right', gray: true });
     g.colLabels.forEach((l, c) => el.texts.push({ x: x0 + c * COLP + COLP / 2, y: 3.4, t: l, size: l.length > 1 ? 6.5 : 8, align: 'center' }));
     for (let r = 0; r < g.rows; r++) {
@@ -123,9 +167,10 @@
 
   // Jednoduchý hash struktury – mění se, když se změní rozmístění políček
   function structureHash(test) {
+    const q = !!test.withQuestions;
     const s = JSON.stringify({
-      p: test.paper, g: (test.groups || ['A', 'B']).length,
-      t: test.tasks.map((t) => [t.id, t.type, t.label, t.options, t.rows, t.cols, t.digits, t.decimals, t.sign, t.height, t.wide]),
+      v: LAYOUT_VER, p: test.paper, g: (test.groups || ['A', 'B']).length, q,
+      t: test.tasks.map((t) => [t.id, t.type, t.label, t.options, t.rows, t.cols, t.digits, t.decimals, t.sign, t.height, t.wide, q ? String(t.text || '').trim() : '']),
     });
     let h = 5381;
     for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
@@ -139,23 +184,23 @@
       { id: 'ML', x: MARK_C, y: h / 2 }, { id: 'MR', x: w - MARK_C, y: h / 2 },
       { id: 'BL', x: MARK_C, y: h - MARK_C }, { id: 'BR', x: w - MARK_C, y: h - MARK_C },
     ];
-    const QR = paper === 'A4' ? 24 : 22;
-    const qr = { x: w - SIDE - QR, y: 7, s: QR };
+    const QR = paper === 'A4' ? 22 : 20;
+    const qr = { x: w - SIDE - QR, y: 6, s: QR };
     const groupBoxes = [];
     let groupLabel = null;
     if (hasGroups && pageIdx === 0) {
       const gx = qr.x - 6 - 2 * GBOX - 7;
-      groupBoxes.push({ x: gx, y: 14.5, s: GBOX, g: 'A' }, { x: gx + GBOX + 7, y: 14.5, s: GBOX, g: 'B' });
-      groupLabel = { x: (gx - 4 + gx + 2 * GBOX + 7) / 2, y: 11.5 };
+      groupBoxes.push({ x: gx, y: 12, s: GBOX, g: 'A' }, { x: gx + GBOX + 7, y: 12, s: GBOX, g: 'B' });
+      groupLabel = { x: (gx - 4 + gx + 2 * GBOX + 7) / 2, y: 9.5 };
     }
     const textRight = (groupBoxes.length ? groupBoxes[0].x - 7 : qr.x - 4);
     return {
       w, h, markers, qr, groupBoxes, groupLabel, mark: MARK,
-      header: { x: SIDE, right: textRight, nameY: 18, titleY: 10.5, infoY: 24.5 },
-      instrY: 32, sepY: 35.5,
-      content: { x0: SIDE, x1: w - SIDE, y0: 39, y1: h - 17 },
+      header: { x: SIDE, right: textRight, nameY: 16, titleY: 9.2, infoY: 21.3 },
+      instrY: 26, instrRight: qr.x - 3, sepY: 29.5,
+      content: { x0: SIDE, x1: w - SIDE, y0: 32.5, y1: h - 18 },
       footerY: h - 9.5,
-      nameRect: { x: SIDE + 13, y: 13.5, w: textRight - SIDE - 13, h: 7 },
+      nameRect: { x: SIDE + 13, y: 11.5, w: textRight - SIDE - 13, h: 7 },
     };
   }
 
@@ -168,7 +213,7 @@
     const gap = 7;
     const cols = 2;
     const colW = (W - gap * (cols - 1)) / cols;
-    const blocks = test.tasks.map((t) => Object.assign(block(t, colW, W), { task: t }));
+    const blocks = test.tasks.map((t) => Object.assign(block(t, colW, W, !!test.withQuestions), { task: t }));
 
     const pages = [];
     let page, y;
@@ -248,7 +293,7 @@
     return { testId: m[1], ver: m[2], sheet: +m[3], page: +m[4] - 1 };
   }
 
-  const api = { PAPER, TYPES, B, letters, gridSpec, layoutTest, structureHash, qrPayload, parsePayload, isManual, SPARE_BASE: 1000 };
+  const api = { PAPER, TYPES, B, wrap, LAYOUT_VER, letters, gridSpec, layoutTest, structureHash, qrPayload, parsePayload, isManual, SPARE_BASE: 1000 };
   root.Layout = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -14,6 +14,24 @@
 
   function resizeRGBA(src, w, h, nw, nh) {
     if (nw === w && nh === h) return new Uint8ClampedArray(src);
+    if (nw > w) { // zvětšení (bilineárně) – pomáhá jsQR u malých kódů
+      const out = new Uint8ClampedArray(nw * nh * 4);
+      const fx = w / nw, fy = h / nh;
+      for (let y = 0; y < nh; y++) {
+        const sy = Math.max(0, (y + 0.5) * fy - 0.5), y0 = Math.min(h - 2, Math.floor(sy)), ay = sy - y0;
+        for (let x = 0; x < nw; x++) {
+          const sx = Math.max(0, (x + 0.5) * fx - 0.5), x0 = Math.min(w - 2, Math.floor(sx)), ax = sx - x0;
+          const k = (y0 * w + x0) * 4, o = (y * nw + x) * 4;
+          for (let c = 0; c < 3; c++) {
+            const a = src[k + c] + (src[k + 4 + c] - src[k + c]) * ax;
+            const b = src[k + w * 4 + c] + (src[k + w * 4 + 4 + c] - src[k + w * 4 + c]) * ax;
+            out[o + c] = a + (b - a) * ay;
+          }
+          out[o + 3] = 255;
+        }
+      }
+      return out;
+    }
     const out = new Uint8ClampedArray(nw * nh * 4);
     const fx = w / nw, fy = h / nh;
     for (let y = 0; y < nh; y++) {
@@ -64,7 +82,7 @@
       const tw = n === 1 ? w : Math.round(2 * w / (n + 1)), th = n === 1 ? h : Math.round(2 * h / (n + 1));
       for (let ty = 0; ty < n; ty++) for (let tx = 0; tx < n; tx++) {
         const ox = n === 1 ? 0 : Math.round(tx * (w - tw) / (n - 1)), oy = n === 1 ? 0 : Math.round(ty * (h - th) / (n - 1));
-        const sc = Math.min(1, maxDim / Math.max(tw, th));
+        const sc = Math.min(opt.upscale || 1, maxDim / Math.max(tw, th));
         const sw = Math.round(tw * sc), sh = Math.round(th * sc);
         const buf = cropResize(rgba, w, h, ox, oy, tw, th, sw, sh);
         const toTile = (p) => ({ x: (p.x - ox) * sc, y: (p.y - oy) * sc });

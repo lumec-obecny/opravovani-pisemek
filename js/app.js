@@ -49,8 +49,13 @@ async function renderHome() {
         <span class="card-meta">${t.tasks.length} úloh · ${t.students.length} žáků · naskenováno ${counts[t.id]}</span>
       </a></li>`).join('')}</ul>`
     : `<div class="empty"><p><b>Zatím tu nejsou žádné písemky.</b></p><p>Založte novou písemku: zadáte žáky, úlohy a správné odpovědi a aplikace vytvoří odpovědní archy k vytištění.</p></div>`}
+    <section class="panel syncp">
+      <h2>Synchronizace telefonu a počítače</h2>
+      ${Sync.enabled ? `<p>Data se ukládají i do skryté složky aplikace ve vašem Google Disku a ve všech zařízeních se slučují samy.</p><div class="row"><span id="syncState">${Sync.statusHtml()}</span><button class="small" data-act="syncSetup">Nastavení</button></div>`
+        : `<p class="muted">Zapněte, pokud chcete mít stejné písemky, skeny a body v telefonu i v počítači bez přenášení souborů. Data se uloží do soukromé skryté složky ve vašem Google Disku.</p><button data-act="syncSetup">Zapnout synchronizaci s Google Diskem</button>`}
+    </section>
     <footer class="foot">
-      <p>Všechna data (jména žáků, skeny, body) jsou uložená jen v tomto zařízení a nikam se neodesílají.</p>
+      <p>${Sync.enabled ? 'Data jsou uložená v tomto zařízení a ve vašem Google Disku. Nikam jinam se neodesílají.' : 'Všechna data (jména žáků, skeny, body) jsou uložená jen v tomto zařízení a nikam se neodesílají.'}</p>
       <p><button class="link" data-act="backup">Zálohovat všechna data do souboru</button> · <button class="link" data-act="importFile">Obnovit ze zálohy</button> · <button class="link" data-act="help">Jak to funguje</button></p>
       ${DB.isMemory ? '<p class="warn">Prohlížeč nepovoluje ukládání dat – po zavření stránky se vše ztratí.</p>' : ''}
     </footer>
@@ -134,7 +139,7 @@ async function renderTest() {
   const rc = reviewCount(ctx);
   const tabs = [['edit', 'Zadání'], ['print', 'Archy'], ['scan', 'Skenování'], ['review', 'Kontrola' + (rc ? ` <span class="badge">${rc}</span>` : '')], ['results', 'Výsledky']];
   app().innerHTML = `
-  <header class="bar"><a class="back" href="#/">‹ Písemky</a><h1>${esc(test.name || 'Nová písemka')}</h1>
+  <header class="bar"><a class="back" href="#/">‹ Písemky</a><h1>${esc(test.name || 'Nová písemka')}</h1><span id="syncState">${Sync.statusHtml()}</span>
     <button class="bar-btn" data-act="testMenu" aria-label="Další volby">⋯</button></header>
   <nav class="tabs">${tabs.map(([k, l]) => `<a href="#/test/${test.id}/${k}" class="${S.tab === k ? 'on' : ''}">${l}</a>`).join('')}</nav>
   <main class="wrap" id="tab"></main>`;
@@ -177,6 +182,7 @@ function taskRow(test, t, i) {
       ${groups.map(keyIn).join('')}
       <button class="icon" data-act="taskMore" aria-label="Další nastavení úlohy">⋯</button>
     </div>
+    ${test.withQuestions ? `<textarea class="qtext" data-f="text" rows="${Math.min(6, Math.max(2, String(t.text || '').split('\n').length))}" placeholder="Znění otázky${t.type === 'choice' ? ', možnosti napište na samostatné řádky, např. A) …' : ''}" ${dis}>${esc(t.text || '')}</textarea>` : ''}
     <div class="task-err">${groups.map((g) => Scoring.keyError(t, t.key[g])).filter(Boolean).map(esc).join(' · ')}</div>
     <div class="task-more" hidden>
       <label class="p">označení<input data-f="label" value="${esc(t.label)}" ${dis} maxlength="4"></label>
@@ -208,6 +214,7 @@ async function tabEdit(ctx) {
       <label>Velikost archu
         <select data-tf="paper" ${lk ? 'disabled' : ''}><option value="A4" ${test.paper === 'A4' ? 'selected' : ''}>A4</option><option value="A5" ${test.paper === 'A5' ? 'selected' : ''}>A5</option></select></label>
     </div>
+    <label class="chk"><input type="checkbox" data-tf="withQuestions" ${test.withQuestions ? 'checked' : ''} ${lk ? 'disabled' : ''}> Tisknout znění otázek přímo na arch (žáci pak nepotřebují zvláštní papír se zadáním)</label>
     <label class="chk"><input type="checkbox" data-tf="minZero" ${test.minZero !== false ? 'checked' : ''}> Úloha nemůže mít méně než 0 bodů (při záporných bodech za chybu)</label>
   </section>
 
@@ -236,12 +243,21 @@ async function tabEdit(ctx) {
       <button class="primary" data-act="addTasks">Přidat úlohy</button></div>`}
   </section>
 
-  <section class="panel">
+  <section class="panel" id="previewPanel">
     <h2>Náhled archu <span class="muted">(${lay.pages.length} ${lay.pages.length === 1 ? 'strana' : 'strany'} ${test.paper})</span></h2>
     ${lay.pages.length > 1 ? `<p class="note">Arch má ${lay.pages.length} strany – tiskněte oboustranně. ${test.paper === 'A5' ? 'Nebo zvolte A4, kde se úlohy vejdou na méně stran.' : ''}</p>` : ''}
     <div class="previews">${lay.pages.map((p) => previewSvg(test, p)).join('')}</div>
     <div class="actions"><a class="button primary" href="#/test/${test.id}/print">Pokračovat k tisku archů ›</a></div>
   </section>`;
+}
+
+function updatePreview() {
+  const test = S.ctx.test;
+  S.ctx.lay = Layout.layoutTest(test);
+  const lay = S.ctx.lay;
+  const panel = $('#previewPanel'); if (!panel) return;
+  $('h2 .muted', panel).textContent = `(${lay.pages.length} ${lay.pages.length === 1 ? 'strana' : 'strany'} ${test.paper})`;
+  $('.previews', panel).innerHTML = lay.pages.map((p) => previewSvg(test, p)).join('');
 }
 
 function previewSvg(test, p, name) {
@@ -253,6 +269,7 @@ function previewSvg(test, p, name) {
   s += `<text x="${p.header.x}" y="${p.header.nameY}" font-size="5.3" font-weight="bold">${t(name || (test.students[0] && test.students[0].name) || 'Jméno žáka')}</text>`;
   for (const g of p.groupBoxes) s += `<rect x="${g.x}" y="${g.y}" width="${g.s}" height="${g.s}" fill="none" stroke="#000" stroke-width="0.35"/><text x="${g.x - 1.2}" y="${g.y + 4.4}" font-size="3.9" font-weight="bold" text-anchor="end">${g.g}</text>`;
   if (p.groupBoxes.length) s += `<text x="${p.groupLabel.x}" y="${p.groupLabel.y}" font-size="2.6" font-weight="bold" text-anchor="middle">Skupina</text>`;
+  s += `<text x="${p.header.x}" y="${p.instrY}" font-size="2.5" fill="#555">Odpověď označte křížkem. Zrušení: políčko celé začerněte a označte jiné.</text>`;
   s += `<line x1="${p.content.x0}" x2="${p.content.x1}" y1="${p.sepY}" y2="${p.sepY}" stroke="#999" stroke-width="0.2"/>`;
   for (const x of p.texts) s += `<text x="${x.x}" y="${x.y}" font-size="${x.size * 0.3528}" ${x.bold ? 'font-weight="bold"' : ''} text-anchor="${x.align === 'center' ? 'middle' : x.align === 'right' ? 'end' : 'start'}" fill="${x.gray ? '#666' : '#000'}">${t(x.t)}</text>`;
   for (const b of p.boxes) s += `<rect x="${b.x}" y="${b.y}" width="${b.s}" height="${b.s}" fill="none" stroke="#000" stroke-width="0.3"/>`;
@@ -269,10 +286,11 @@ async function onEditInput(e) {
     const f = el.dataset.tf;
     if (f === 'groups') test.groups = el.value === 'A' ? ['A'] : ['A', 'B'];
     else if (f === 'minZero') test.minZero = el.checked;
+    else if (f === 'withQuestions') test.withQuestions = el.checked;
     else test[f] = el.value;
     await Data.saveTest(test);
     if (f === 'name') $('.bar h1').textContent = test.name || 'Nová písemka';
-    if (['groups', 'paper'].includes(f) && e.type === 'change') { S.ctx.lay = Layout.layoutTest(test); await tabEdit(S.ctx); }
+    if (['groups', 'paper', 'withQuestions'].includes(f) && e.type === 'change') { S.ctx.lay = Layout.layoutTest(test); await tabEdit(S.ctx); }
     return;
   }
   const row = el.closest('.task');
@@ -299,6 +317,11 @@ async function onEditInput(e) {
     t[f] = v;
     if (f === 'decimals' && t.decimals >= t.digits) t.decimals = t.digits - 1;
     structural = !['points', 'penalty'].includes(f);
+  } else if (f === 'text') {
+    t.text = el.value;
+    await Data.saveTest(test);
+    clearTimeout(onEditInput._p); onEditInput._p = setTimeout(updatePreview, 600);
+    return;
   } else { t[f] = el.value; structural = f === 'label'; }
   await Data.saveTest(test);
   if (structural && e.type === 'change') { S.ctx.lay = Layout.layoutTest(test); await tabEdit(S.ctx); }
@@ -342,7 +365,7 @@ async function tabPrint(ctx) {
       <p><button class="small" data-act="pAll">Vybrat všechny</button> <button class="small" data-act="pNone">Zrušit výběr</button></p>
     </details>
     <div class="actions"><button class="primary big" data-act="makePdf" ${test.tasks.length ? '' : 'disabled'}>Vytvořit PDF s archy</button></div>
-    <p class="muted">Úlohy (zadání) dostanou žáci na samostatném papíře, aplikace tiskne jen odpovědní archy.</p>
+    <p class="muted">${test.withQuestions ? 'Na archu je i znění otázek.' : 'Úlohy (zadání) dostanou žáci na samostatném papíře, aplikace tiskne jen odpovědní archy. Znění otázek lze tisknout i na arch (volba v Zadání).'}</p>
   </section>
   <section class="panel">
     <h2>Jak poučit žáky</h2>
@@ -799,7 +822,8 @@ async function openSheet(sheet) {
         if (b.dataset.sd === 'resetOv') { o.st.ov = {}; dirty = true; await refreshSheet(sheet); await draw(); head(); }
         if (b.dataset.sd === 'delScan') {
           if (!(await confirmDlg('Opravdu smazat sken tohoto archu? Body zadané ručně zůstanou zachované.', 'Smazat', true))) return;
-          for (const p of o.pages.filter(Boolean)) { await DB.del('scans', p.key); await DB.del('images', p.key); ImgCache.delete(p.key); }
+          for (const p of o.pages.filter(Boolean)) { await DB.del('scans', p.key); await DB.del('images', p.key); ImgCache.delete(p.key); await Sync.addTomb('scans', p.key); }
+          Sync.schedule(500);
           dirty = true; close(null);
         }
       });
@@ -829,7 +853,7 @@ async function testMenu() {
   }
   if (v === 'del') {
     if (await confirmDlg(`Smazat písemku „${esc(test.name || 'bez názvu')}“ včetně všech skenů a bodů? Tuto akci nelze vrátit.`, 'Smazat', true)) {
-      await Data.deleteTest(test.id); go('#/');
+      await Data.deleteTest(test.id); if (Sync.enabled) { await Sync.addTomb('tests', test.id); Sync.schedule(500); } go('#/');
     }
   }
 }
@@ -904,6 +928,30 @@ function helpDialog() {
   <p><b>Do telefonu jako aplikace:</b> v prohlížeči zvolte „Přidat na plochu“.</p>`);
 }
 
+// ---------- synchronizace ----------
+async function syncNow() {
+  try {
+    if (!Sync.valid()) await Sync.signIn(false);
+    await Sync.run();
+  } catch (e) { toast(e.message); }
+}
+async function syncSetup() {
+  const v = await dialog(`<h3>Synchronizace s Google Diskem</h3>
+    <p>Aplikace ukládá data do skryté složky ve vašem Google Disku, kterou vidí jen ona. Ve všech zařízeních, kde se přihlásíte stejným účtem, se data sloučí. Přihlášení platí hodinu, pak stačí klepnout na „Synchronizovat“.</p>
+    <label>Client ID z Google Cloud <input id="gcid" value="${esc(Sync.clientId)}" placeholder="….apps.googleusercontent.com" autocomplete="off" spellcheck="false"></label>`,
+  [{ label: 'Zrušit', value: null }, ...(Sync.enabled ? [{ label: 'Vypnout', value: 'off', danger: true }] : []), { label: Sync.enabled ? 'Uložit a synchronizovat' : 'Přihlásit a zapnout', primary: true, value: (w) => ({ id: $('#gcid', w).value.trim() }) }]);
+  if (!v) return;
+  if (v === 'off') { Sync.signOut(); toast('Synchronizace vypnuta. Data v tomto zařízení zůstávají.'); return render(); }
+  if (!/\.apps\.googleusercontent\.com$/.test(v.id)) { toast('Zadejte Client ID končící na .apps.googleusercontent.com'); return; }
+  try { localStorage.setItem('gClientId', v.id); } catch (e) { /* nic */ }
+  try {
+    await Sync.signIn(true);
+    toast('Přihlášeno, synchronizuji…');
+    await render();
+    await Sync.run();
+  } catch (e) { dialog(`<p>Přihlášení k Google se nepovedlo.</p><p class="muted">${esc(e.message)}</p>`); }
+}
+
 // ---------- obsluha událostí ----------
 document.addEventListener('click', async (e) => {
   const a = e.target.closest('[data-act]');
@@ -932,6 +980,8 @@ document.addEventListener('click', async (e) => {
       return;
     }
     case 'testMenu': return testMenu();
+    case 'syncNow': return syncNow();
+    case 'syncSetup': return syncSetup();
     case 'unlock': test.unlocked = true; await Data.saveTest(test); return tabEdit(S.ctx);
     case 'addTasks': {
       const type = $('#addType').value, n = Math.max(1, Math.min(50, +$('#addCount').value || 1));
@@ -1047,5 +1097,8 @@ window.addEventListener('hashchange', route);
 (async () => {
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* nevadí */ }
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  Sync.init();
+  if (Sync.enabled) Sync.loadGis().catch(() => {});
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Sync.enabled && Sync.valid() && Date.now() - Sync.last > 60000) Sync.schedule(300); });
   await route();
 })();

@@ -90,7 +90,7 @@
       if (!filled) { doc.setLineWidth(0.35); doc.line(...P(bx + 0.5, by + 0.5), ...P(bx + s - 0.5, by + s - 0.5)); doc.line(...P(bx + s - 0.5, by + 0.5), ...P(bx + 0.5, by + s - 0.5)); }
       x += s + 1.6;
     };
-    const long = doc.getTextWidth('Odpověď označte křížkem. Zrušení: políčko celé začerněte a označte jiné. Píšte jen do vyznačených míst.') + 10 < page.content.x1 - hd.x;
+    const long = doc.getTextWidth('Odpověď označte křížkem. Zrušení: políčko celé začerněte a označte jiné. Píšte jen do vyznačených míst.') + 10 < (page.instrRight || page.content.x1) - hd.x;
     if (long) {
       seg('Odpověď označte křížkem'); exBox(false);
       seg('. Zrušení: políčko celé začerněte'); exBox(true);

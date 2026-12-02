@@ -1,7 +1,7 @@
 /* Offline režim: aplikace funguje i bez internetu. */
-const CACHE = 'opravovani-v1';
+const CACHE = 'opravovani-v2';
 const FILES = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest',
-  'js/layout.js', 'js/scoring.js', 'js/xlsx.js', 'js/db.js', 'js/sheetpdf.js', 'js/ui.js', 'js/scan.js', 'js/app.js', 'js/worker.js', 'js/vision.js',
+  'js/fontw.js', 'js/layout.js', 'js/scoring.js', 'js/xlsx.js', 'js/db.js', 'js/sheetpdf.js', 'js/ui.js', 'js/sync.js', 'js/scan.js', 'js/app.js', 'js/worker.js', 'js/vision.js',
   'vendor/fflate.js', 'vendor/qrcode.js', 'vendor/jsQR.js', 'vendor/jspdf.umd.min.js',
   'fonts/Sans-Regular.ttf', 'fonts/Sans-Bold.ttf', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-180.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });

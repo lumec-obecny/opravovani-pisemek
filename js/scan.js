@@ -31,6 +31,7 @@ async function storeSheet(r, source) {
   ImgCache.delete(key);
   const rec = { key, testId: r.p.testId, sheet: r.p.sheet, page: r.p.page, ver: r.p.ver, fills: r.fills, groupFills: r.groupFills, at: Date.now(), source };
   await DB.put('scans', key, rec);
+  if (window.Sync) Sync.schedule(8000);
   // ruční opravy políček na přeskenované straně už neplatí
   const st = await DB.get('sheets', `${r.p.testId}|${r.p.sheet}`);
   if (st && st.ov) {

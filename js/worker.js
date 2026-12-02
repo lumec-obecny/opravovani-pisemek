@@ -1,5 +1,5 @@
 /* Worker: hledání QR kódů a čtení archů mimo hlavní vlákno. */
-importScripts('../vendor/jsQR.js', 'layout.js', 'vision.js');
+importScripts('../vendor/jsQR.js', 'fontw.js', 'layout.js', 'vision.js');
 let tests = {};
 
 self.onmessage = (e) => {
@@ -12,7 +12,9 @@ self.onmessage = (e) => {
     const rgba = new Uint8ClampedArray(m.buf);
     const w = m.w, h = m.h;
     const opt = m.mode === 'photo' ? { levels: [1, 3, 5], maxDim: 1100 } : { levels: [1], maxDim: m.maxDim || 1920 };
-    const qrs = Vision.findQRs(rgba, w, h, opt);
+    let qrs = Vision.findQRs(rgba, w, h, opt);
+    // malý nebo neostrý kód: zkusit dlaždice se zvětšením
+    if (!qrs.length) qrs = Vision.findQRs(rgba, w, h, m.mode === 'photo' ? { levels: [2, 3], maxDim: 1600, upscale: 2 } : { levels: [2], maxDim: 1400, upscale: 2 });
     let gray = null;
     for (const q of qrs) {
       if (q.data && q.data.startsWith('OPT:')) { results.push({ type: 'transfer', data: q.data }); continue; }

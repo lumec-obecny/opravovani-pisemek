@@ -101,12 +101,12 @@ function b64ToU8(b) { const s = atob(b); const u = new Uint8Array(s.length); for
 const Data = {
   async classes() { return (await DB.all('classes')).sort((a, b) => a.name.localeCompare(b.name, 'cs')); },
   async tests() { return (await DB.all('tests')).sort((a, b) => (b.date || b.created || '').localeCompare(a.date || a.created || '')); },
-  saveClass: (c) => DB.put('classes', c.id, c),
-  async saveTest(t) { t.updated = Date.now(); await DB.put('tests', t.id, t); },
+  async saveClass(c) { c.updated = Date.now(); await DB.put('classes', c.id, c); if (window.Sync) Sync.schedule(); },
+  async saveTest(t) { t.updated = Date.now(); await DB.put('tests', t.id, t); if (window.Sync) Sync.schedule(); },
   getTest: (id) => DB.get('tests', id),
   async scans(testId) { return DB.all('scans', testId + '|'); },
   async sheetStates(testId) { return DB.all('sheets', testId + '|'); },
-  async saveSheetState(st) { st.updated = Date.now(); await DB.put('sheets', `${st.testId}|${st.sheet}`, st); },
+  async saveSheetState(st) { st.updated = Date.now(); await DB.put('sheets', `${st.testId}|${st.sheet}`, st); if (window.Sync) Sync.schedule(); },
   async deleteTest(id) {
     await DB.del('tests', id);
     await DB.delPrefix('scans', id + '|');
