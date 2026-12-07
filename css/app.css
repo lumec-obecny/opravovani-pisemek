@@ -205,3 +205,5 @@ input::placeholder { text-transform: none; letter-spacing: 0; font-weight: norma
 span.sync.busy { display: inline-flex; align-items: center; color: inherit; opacity: .85; }
 .panel .sync.ok { color: #155c33; border-color: #9fd1b3; background: #e6f4ec; }
 @media (max-width: 600px) { .bar .sync.ok { max-width: 44px; overflow: hidden; text-indent: -999px; position: relative; } .bar .sync.ok::after { content: '☁'; position: absolute; inset: 0; text-indent: 0; display: flex; align-items: center; justify-content: center; font-size: 18px; } }
+.qimg { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.qimg img { max-height: 90px; max-width: 100%; border: 1px solid #ddd; border-radius: 4px; background: #fff; }

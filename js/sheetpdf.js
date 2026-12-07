@@ -32,6 +32,17 @@
     return text;
   }
 
+  // umístění obrázku do pruhu: zmenšit, aby se vešel, a zarovnat vlevo
+  function imageRect(doc, data, box) {
+    if (!data) return null;
+    let p;
+    try { p = doc.getImageProperties(data); } catch (e) { return null; }
+    if (!p || !p.width || !p.height) return null;
+    const k = Math.min(box.w / p.width, box.h / p.height);
+    const w = p.width * k, h = p.height * k;
+    return { x: box.x, y: box.y + (box.h - h) / 2, w, h, fmt: /^data:image\/png/i.test(data) ? 'PNG' : 'JPEG' };
+  }
+
   function drawSheet(doc, qrgen, test, lay, page, sheet, ox, oy) {
     const P = (x, y) => [ox + x, oy + y];
     const font = (bold) => doc.setFont('Sans', bold ? 'bold' : 'normal');
@@ -122,6 +133,12 @@
     doc.setDrawColor(120); doc.setLineWidth(0.3);
     for (const w of page.writes) doc.roundedRect(...P(w.x, w.y), w.w, w.h, 1.2, 1.2, 'S');
     doc.setDrawColor(0);
+    // obrázky k úlohám (vejdou se do vyhrazeného pruhu, poměr stran zachován)
+    for (const im of page.images || []) {
+      const t = test.tasks.find((x) => x.id === im.task);
+      const r = imageRect(doc, t && t.img, im);
+      if (r) doc.addImage(t.img, r.fmt, ...P(r.x, r.y), r.w, r.h, 'img-' + t.id, 'FAST');
+    }
     // patička
     font(false); doc.setFontSize(6.5); doc.setTextColor(120);
     doc.text(`${test.id}  ·  ${sheet.name ? '' : 'náhradní arch ' + (sheet.idx - L.SPARE_BASE) + '  ·  '}nepřehýbejte, nepište mimo políčka`, ...P(page.w / 2, page.footerY), { align: 'center' });
@@ -166,7 +183,7 @@
     return { doc, lay };
   }
 
-  const api = { buildPdf };
+  const api = { buildPdf, imageRect };
   root.SheetPdf = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);
