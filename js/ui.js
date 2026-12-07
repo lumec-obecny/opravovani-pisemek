@@ -228,8 +228,11 @@ async function importFile(file) {
 }
 
 // QR přenos zadání: OPT:<id>:<i>:<n>:<base64>
+// 1×1 bílý PNG – při přenosu přes QR nahrazuje obrázky úloh (rozvržení archu zůstane stejné)
+const IMG_STUB = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg==';
 function transferChunks(test) {
-  const json = JSON.stringify({ format: 'opravovani', version: 1, tests: [test] });
+  const lite = Object.assign({}, test, { tasks: test.tasks.map((t) => t.img ? Object.assign({}, t, { img: IMG_STUB }) : t) });
+  const json = JSON.stringify({ format: 'opravovani', version: 1, tests: [lite] });
   const b64 = u8ToB64(fflate.deflateSync(fflate.strToU8(json), { level: 9 }));
   const size = 700, n = Math.ceil(b64.length / size), tid = uid(3);
   return Array.from({ length: n }, (_, i) => `OPT:${tid}:${i + 1}:${n}:${b64.slice(i * size, (i + 1) * size)}`);

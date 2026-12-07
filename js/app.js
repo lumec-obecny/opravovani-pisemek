@@ -182,11 +182,15 @@ function taskRow(test, t, i) {
       ${groups.map(keyIn).join('')}
       <button class="icon" data-act="taskMore" aria-label="Další nastavení úlohy">⋯</button>
     </div>
-    ${test.withQuestions ? `<textarea class="qtext" data-f="text" rows="${Math.min(6, Math.max(2, String(t.text || '').split('\n').length))}" placeholder="Znění otázky${t.type === 'choice' ? ', možnosti napište na samostatné řádky, např. A) …' : ''}" ${dis}>${esc(t.text || '')}</textarea>` : ''}
+    ${test.withQuestions ? `<textarea class="qtext" data-f="text" rows="${Math.min(6, Math.max(2, String(t.text || '').split('\n').length))}" placeholder="Znění otázky${t.type === 'choice' ? ', možnosti napište na samostatné řádky, např. A) …' : ''}" ${dis}>${esc(t.text || '')}</textarea>
+    <div class="qimg">${t.img ? `<img src="${esc(t.img)}" alt="Obrázek k úloze ${esc(t.label)}">
+      <label class="p">výška obrázku (mm)<input type="number" inputmode="decimal" data-f="imgH" value="${esc(Layout.imageHeight(t))}" min="5" max="200" step="1" ${dis}></label>
+      <button class="small danger" data-act="taskImgDel" ${dis}>Odebrat obrázek</button>` : `<button class="small" data-act="taskImg" ${dis}>Přidat obrázek (vzorec, schéma…)</button>`}</div>` : ''}
     <div class="task-err">${groups.map((g) => Scoring.keyError(t, t.key[g])).filter(Boolean).map(esc).join(' · ')}</div>
     <div class="task-more" hidden>
       <label class="p">označení<input data-f="label" value="${esc(t.label)}" ${dis} maxlength="4"></label>
       ${Layout.isManual(t) ? '' : `<label class="p">záporné body za chybu<input type="number" inputmode="decimal" data-f="penalty" value="${esc(t.penalty || 0)}" min="0" step="0.5"></label>`}
+      ${test.withQuestions && t.type !== 'word' && t.type !== 'open' ? `<label class="p chk"><input type="checkbox" data-f="wide" ${t.wide ? 'checked' : ''} ${dis}>přes celou šířku archu</label>` : ''}
       ${multi && t.type !== 'numeric' ? `<label class="p chk"><input type="checkbox" data-f="partial" ${t.partial ? 'checked' : ''}>${t.type === 'choice' ? 'víc správných: částečné body' : 'body za každou správnou položku'}</label>` : ''}
       <span class="grow"></span>
       <button class="small" data-act="taskUp" ${dis || (i === 0 ? 'disabled' : '')}>↑</button>
@@ -275,6 +279,10 @@ function previewSvg(test, p, name) {
   for (const b of p.boxes) s += `<rect x="${b.x}" y="${b.y}" width="${b.s}" height="${b.s}" fill="none" stroke="#000" stroke-width="0.3"/>`;
   for (const l of p.lines) s += `<rect x="${l.x}" y="${l.y}" width="${l.w}" height="${l.h}" fill="none" stroke="#aaa" stroke-width="0.25" stroke-dasharray="0.6 0.6"/>`;
   for (const w of p.writes) s += `<rect x="${w.x}" y="${w.y}" width="${w.w}" height="${w.h}" rx="1.2" fill="none" stroke="#777" stroke-width="0.3"/>`;
+  for (const im of p.images || []) {
+    const tk = test.tasks.find((x) => x.id === im.task);
+    if (tk && tk.img) s += `<image href="${t(tk.img)}" x="${im.x}" y="${im.y}" width="${im.w}" height="${im.h}" preserveAspectRatio="xMinYMid meet"/>`;
+  }
   return s + '</svg>';
 }
 
@@ -326,6 +334,24 @@ async function onEditInput(e) {
   await Data.saveTest(test);
   if (structural && e.type === 'change') { S.ctx.lay = Layout.layoutTest(test); await tabEdit(S.ctx); }
   else if (structural) { clearTimeout(onEditInput._t); onEditInput._t = setTimeout(async () => { S.ctx.lay = Layout.layoutTest(test); const ae = document.activeElement; const sel = ae && ae.closest('.task') && [ae.closest('.task').dataset.tid, ae.dataset.f]; await tabEdit(S.ctx); if (sel) { const n = $(`.task[data-tid="${sel[0]}"] [data-f="${sel[1]}"]`); if (n) n.focus(); } }, 700); }
+}
+
+// Načte obrázek k úloze: zmenší na rozumnou velikost, podloží bílou a uloží jako PNG (data URL)
+function loadTaskImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const im = new Image();
+    im.onload = () => {
+      URL.revokeObjectURL(url);
+      const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight));
+      const w = Math.max(1, Math.round(im.naturalWidth * k)), h = Math.max(1, Math.round(im.naturalHeight * k));
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(im, 0, 0, w, h);
+      resolve({ data: c.toDataURL('image/png'), w, h });
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('img')); };
+    im.src = url;
+  });
 }
 
 function renumber(test) {
@@ -988,6 +1014,25 @@ document.addEventListener('click', async (e) => {
       for (let i = 0; i < n; i++) test.tasks.push(newTask(type, test.tasks.length + 1));
       await Data.saveTest(test); S.ctx.lay = Layout.layoutTest(test); await tabEdit(S.ctx);
       const rows = $$('.task'); if (rows.length) rows[rows.length - n].scrollIntoView({ block: 'center' });
+      return;
+    }
+    case 'taskImg': {
+      const id = a.closest('.task').dataset.tid; const t = test.tasks.find((x) => x.id === id);
+      const [f] = await pickFiles('image/*', false);
+      if (!f) return;
+      let img;
+      try { img = await loadTaskImage(f); } catch (e) { return toast('Obrázek se nepodařilo načíst.'); }
+      t.img = img.data;
+      // výchozí výška podle poměru stran a šířky sloupce, nejvýš 60 mm
+      const colW = (S.ctx.lay.colW || 80) - 8;
+      t.imgH = Math.max(8, Math.min(60, Math.round(colW * img.h / img.w)));
+      await Data.saveTest(test); S.ctx.lay = Layout.layoutTest(test); await tabEdit(S.ctx);
+      return;
+    }
+    case 'taskImgDel': {
+      const id = a.closest('.task').dataset.tid; const t = test.tasks.find((x) => x.id === id);
+      delete t.img; delete t.imgH;
+      await Data.saveTest(test); S.ctx.lay = Layout.layoutTest(test); await tabEdit(S.ctx);
       return;
     }
     case 'taskMore': { const m = $('.task-more', a.closest('.task')); m.hidden = !m.hidden; return; }

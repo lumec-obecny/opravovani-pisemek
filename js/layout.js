@@ -6,6 +6,7 @@
   const LAYOUT_VER = 2; // zvýšit při každé změně rozmístění prvků archu
   const QSIZE = 9;      // velikost písma otázek (pt)
   const QLINE = 3.9;    // řádkování otázek (mm)
+  const IMGGAP = 2.5;   // mezera pod obrázkem úlohy (mm)
 
   const PAPER = { A4: { w: 210, h: 297 }, A5: { w: 148, h: 210 } };
   const B = 5;          // velikost zaškrtávacího políčka
@@ -79,27 +80,38 @@
     return out;
   }
 
-  // Blok úlohy včetně případného znění otázky nad políčky
+  // Blok úlohy včetně případného znění otázky a obrázku nad políčky
   function block(t, colW, fullW, withText) {
     const b = blockCore(t, colW, fullW);
     const txt = withText ? String(t.text || '').trim() : '';
-    if (!txt) return b;
-    const w = b.full ? fullW : colW;
-    const lines = wrap(txt, w - NUMW, QSIZE);
-    const th = lines.length * QLINE + 1.2;
-    const el = { boxes: [], texts: [], writes: [], lines: [] };
+    const imgH = withText ? imageHeight(t) : 0;
+    if (!txt && !imgH) return b;
+    const full = b.full || !!t.wide;
+    const w = full ? fullW : colW;
+    const lines = txt ? wrap(txt, w - NUMW, QSIZE) : [];
+    const th = lines.length ? lines.length * QLINE + 1.2 : 0;
+    // obrázek: vlastní pruh pod textem, od políček odsazený, aby nemátl čtečku
+    const ih = imgH ? imgH + IMGGAP : 0;
+    const el = { boxes: [], texts: [], writes: [], lines: [], images: [] };
     // číslo úlohy patří k prvnímu řádku otázky
-    for (const k of Object.keys(el)) for (const e of b.el[k]) {
+    for (const k of Object.keys(b.el)) for (const e of b.el[k]) {
       if (k === 'texts' && e.isNum) continue;
-      el[k].push(Object.assign({}, e, { y: e.y + th }));
+      el[k].push(Object.assign({}, e, { y: e.y + th + ih }));
     }
     el.texts.push({ x: 0, y: 3.2, t: String(t.label) + '.', size: 10, bold: true, isNum: true });
     lines.forEach((l, i) => el.texts.push({ x: NUMW, y: 3.1 + i * QLINE, t: l, size: QSIZE }));
-    return { w: Math.max(b.w, w), h: b.h + th, full: b.full, el };
+    if (imgH) el.images.push({ x: NUMW, y: th, w: w - NUMW, h: imgH, task: t.id });
+    return { w: Math.max(b.w, w), h: b.h + th + ih, full, el };
+  }
+
+  // výška vyhrazená pro obrázek (mm); 0 = bez obrázku
+  function imageHeight(t) {
+    if (!t.img) return 0;
+    return Math.max(5, Math.min(200, +t.imgH || 20));
   }
 
   function blockCore(t, colW, fullW) {
-    const el = { boxes: [], texts: [], writes: [], lines: [] };
+    const el = { boxes: [], texts: [], writes: [], lines: [], images: [] };
     const label = String(t.label);
     if (t.type === 'word' || t.type === 'open') {
       const full = t.type === 'open' || !!t.wide;
@@ -170,7 +182,13 @@
     const q = !!test.withQuestions;
     const s = JSON.stringify({
       v: LAYOUT_VER, p: test.paper, g: (test.groups || ['A', 'B']).length, q,
-      t: test.tasks.map((t) => [t.id, t.type, t.label, t.options, t.rows, t.cols, t.digits, t.decimals, t.sign, t.height, t.wide, q ? String(t.text || '').trim() : '']),
+      t: test.tasks.map((t) => {
+        const a = [t.id, t.type, t.label, t.options, t.rows, t.cols, t.digits, t.decimals, t.sign, t.height, t.wide, q ? String(t.text || '').trim() : ''];
+        // obrázek jen pokud je – starší písemky si ponechají stejný otisk (už vytištěné archy jdou dál číst)
+        const ih = q ? imageHeight(t) : 0;
+        if (ih) a.push(ih);
+        return a;
+      }),
     });
     let h = 5381;
     for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
@@ -219,7 +237,7 @@
     let page, y;
     const newPage = () => {
       const fr = pageFrame(paper, pages.length, hasGroups);
-      page = Object.assign(fr, { index: pages.length, boxes: [], texts: [], writes: [], lines: [], taskIds: [] });
+      page = Object.assign(fr, { index: pages.length, boxes: [], texts: [], writes: [], lines: [], images: [], taskIds: [] });
       pages.push(page);
       y = fr.content.y0;
     };
@@ -228,6 +246,7 @@
       for (const e of b.el.texts) page.texts.push(Object.assign({}, e, { x: e.x + x, y: e.y + yy }));
       for (const e of b.el.writes) page.writes.push(Object.assign({}, e, { x: e.x + x, y: e.y + yy }));
       for (const e of b.el.lines) page.lines.push(Object.assign({}, e, { x: e.x + x, y: e.y + yy }));
+      for (const e of b.el.images || []) page.images.push(Object.assign({}, e, { x: e.x + x, y: e.y + yy }));
       page.taskIds.push(b.task.id);
     };
     newPage();
@@ -293,7 +312,7 @@
     return { testId: m[1], ver: m[2], sheet: +m[3], page: +m[4] - 1 };
   }
 
-  const api = { PAPER, TYPES, B, wrap, LAYOUT_VER, letters, gridSpec, layoutTest, structureHash, qrPayload, parsePayload, isManual, SPARE_BASE: 1000 };
+  const api = { PAPER, TYPES, B, wrap, imageHeight, LAYOUT_VER, letters, gridSpec, layoutTest, structureHash, qrPayload, parsePayload, isManual, SPARE_BASE: 1000 };
   root.Layout = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -1,5 +1,5 @@
 /* Offline režim: aplikace funguje i bez internetu. */
-const CACHE = 'opravovani-v2';
+const CACHE = 'opravovani-v3';
 const FILES = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/fontw.js', 'js/layout.js', 'js/scoring.js', 'js/xlsx.js', 'js/db.js', 'js/sheetpdf.js', 'js/ui.js', 'js/sync.js', 'js/scan.js', 'js/app.js', 'js/worker.js', 'js/vision.js',
   'vendor/fflate.js', 'vendor/qrcode.js', 'vendor/jsQR.js', 'vendor/jspdf.umd.min.js',
