@@ -962,20 +962,26 @@ async function syncNow() {
   } catch (e) { toast(e.message); }
 }
 async function syncSetup() {
+  const custom = (() => { try { return localStorage.getItem('gClientId') || ''; } catch (e) { return ''; } })();
   const v = await dialog(`<h3>Synchronizace s Google Diskem</h3>
-    <p>Aplikace ukládá data do skryté složky ve vašem Google Disku, kterou vidí jen ona. Ve všech zařízeních, kde se přihlásíte stejným účtem, se data sloučí. Přihlášení platí hodinu, pak stačí klepnout na „Synchronizovat“.</p>
-    <label>Client ID z Google Cloud <input id="gcid" value="${esc(Sync.clientId)}" placeholder="….apps.googleusercontent.com" autocomplete="off" spellcheck="false"></label>`,
+    <p>Aplikace ukládá data do skryté složky ve vašem Google Disku, kterou vidí jen ona (ne vaše ostatní soubory). Ve všech zařízeních, kde se přihlásíte stejným účtem Google, se data sloučí. Přihlášení platí hodinu, pak stačí klepnout na „Synchronizovat“.</p>
+    <details${custom ? ' open' : ''}><summary class="muted">Pokročilé: vlastní Client ID</summary>
+    <label>Client ID z Google Cloud (prázdné = výchozí) <input id="gcid" value="${esc(custom)}" placeholder="${esc(GOOGLE_CLIENT_ID_DEFAULT || '….apps.googleusercontent.com')}" autocomplete="off" spellcheck="false"></label></details>`,
   [{ label: 'Zrušit', value: null }, ...(Sync.enabled ? [{ label: 'Vypnout', value: 'off', danger: true }] : []), { label: Sync.enabled ? 'Uložit a synchronizovat' : 'Přihlásit a zapnout', primary: true, value: (w) => ({ id: $('#gcid', w).value.trim() }) }]);
   if (!v) return;
   if (v === 'off') { Sync.signOut(); toast('Synchronizace vypnuta. Data v tomto zařízení zůstávají.'); return render(); }
-  if (!/\.apps\.googleusercontent\.com$/.test(v.id)) { toast('Zadejte Client ID končící na .apps.googleusercontent.com'); return; }
-  try { localStorage.setItem('gClientId', v.id); } catch (e) { /* nic */ }
+  if (v.id && !/\.apps\.googleusercontent\.com$/.test(v.id)) { toast('Zadejte Client ID končící na .apps.googleusercontent.com'); return; }
+  if (!v.id && !GOOGLE_CLIENT_ID_DEFAULT) { toast('Zadejte Client ID z Google Cloud.'); return; }
+  try { if (v.id) localStorage.setItem('gClientId', v.id); else localStorage.removeItem('gClientId'); } catch (e) { /* nic */ }
   try {
     await Sync.signIn(true);
     toast('Přihlášeno, synchronizuji…');
     await render();
     await Sync.run();
-  } catch (e) { dialog(`<p>Přihlášení k Google se nepovedlo.</p><p class="muted">${esc(e.message)}</p>`); }
+  } catch (e) {
+    dialog(`<p>Přihlášení k Google se nepovedlo.</p><p class="muted">${esc(e.message)}</p>
+      <p class="muted">Pokud Google hlásí chybu <i>origin_mismatch</i> nebo <i>redirect_uri_mismatch</i>, je potřeba v Google Cloud Console u Client ID přidat do „Authorized JavaScript origins“ adresu <b>${esc(location.origin)}</b>. Pokud hlásí <i>access_denied</i> a aplikace je v režimu testování, přidejte svůj účet mezi testovací uživatele.</p>`);
+  }
 }
 
 // ---------- obsluha událostí ----------

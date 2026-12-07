@@ -1,6 +1,7 @@
 /* Synchronizace přes Google Disk (skrytá složka aplikace appDataFolder, vidí ji jen tato aplikace). */
 'use strict';
-const GOOGLE_CLIENT_ID_DEFAULT = '';
+// Client ID aplikace v Google Cloud (není tajné). V Google Cloud Console musí mít povolený původ (Authorized JavaScript origin) adresy, kde aplikace běží.
+const GOOGLE_CLIENT_ID_DEFAULT = '110951547071-k6bnf5giabni01ir7fn2e03hcq0lmcfa.apps.googleusercontent.com';
 const Sync = {
   token: null, exp: 0, busy: false, last: 0, timer: null, status: '',
   get clientId() { try { return localStorage.getItem('gClientId') || GOOGLE_CLIENT_ID_DEFAULT; } catch (e) { return GOOGLE_CLIENT_ID_DEFAULT; } },
