@@ -202,6 +202,7 @@ function taskRow(test, t, i) {
       ${test.withQuestions && t.type !== 'word' && t.type !== 'open' ? `<label class="p chk"><input type="checkbox" data-f="wide" ${t.wide ? 'checked' : ''} ${dis}>přes celou šířku archu</label>` : ''}
       ${test.shuffle && test.withQuestions ? `<label class="p chk"><input type="checkbox" data-f="pinned" ${t.pinned ? 'checked' : ''} ${dis}>pevné místo (nemíchat pořadí)</label>
       <label class="p chk"><input type="checkbox" data-f="noShuffle" ${t.noShuffle ? 'checked' : ''} ${dis}>nemíchat možnosti</label>` : ''}
+      ${t.type === 'choice' ? `<label class="p chk"><input type="checkbox" data-f="perBox" ${t.perBox ? 'checked' : ''}>body za každé políčko (i správně nezaškrtnuté)</label>` : ''}
       ${multi && t.type !== 'numeric' ? `<label class="p chk"><input type="checkbox" data-f="partial" ${t.partial ? 'checked' : ''}>${t.type === 'choice' ? 'víc správných: částečné body' : 'body za každou správnou položku'}</label>` : ''}
       <span class="grow"></span>
       <button class="small" data-act="taskUp" ${dis || (i === 0 ? 'disabled' : '')}>↑</button>
