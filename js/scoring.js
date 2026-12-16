@@ -162,7 +162,13 @@
           r.answer = S.join('');
           const K = [...(key || '')];
           if (!S.length) p = 0;
-          else if (K.length <= 1 || !t.partial) {
+          else if (t.perBox) {
+            // body za každé políčko: správně zaškrtnuté i správně nezaškrtnuté
+            const opts = L.letters(t.options || 4);
+            const good = opts.filter((x) => S.includes(x) === K.includes(x)).length;
+            p = pts * good / opts.length - pen * (opts.length - good);
+            r.correct = good === opts.length ? true : (good ? null : false);
+          } else if (K.length <= 1 || !t.partial) {
             const ok = S.length === K.length && S.every((x) => K.includes(x));
             p = ok ? pts : -pen; r.correct = ok;
           } else {
