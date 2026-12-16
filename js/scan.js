@@ -10,7 +10,12 @@ const Reader = {
   setTests(tests) {
     this.init();
     const out = {};
-    for (const t of tests) { const lay = Layout.layoutTest(t); out[t.id] = { ver: lay.ver, pages: lay.pages }; }
+    for (const t of tests) {
+      const lay = Layout.layoutTest(t);
+      out[t.id] = { ver: lay.ver, pages: lay.pages };
+      // míchané písemky: každý arch má jiné rozvržení, worker si ho dopočítá podle čísla archu
+      if (t.shuffle && t.withQuestions) out[t.id].test = Object.assign({}, t, { students: [], tasks: t.tasks.map((x) => Object.assign({}, x, { img: x.img ? 'x' : '', variants: x.variants && x.variants.map((v) => Object.assign({}, v, v.img ? { img: 'x' } : {})) })) });
+    }
     this.worker.postMessage({ type: 'tests', tests: out });
   },
   run(imageData, mode, skip) {
@@ -35,7 +40,7 @@ async function storeSheet(r, source) {
   // ruční opravy políček na přeskenované straně už neplatí
   const st = await DB.get('sheets', `${r.p.testId}|${r.p.sheet}`);
   if (st && st.ov) {
-    const lay = Layout.layoutTest(await Data.getTest(r.p.testId));
+    const lay = Layout.layoutTest(await Data.getTest(r.p.testId), r.p.sheet);
     const page = lay.pages[r.p.page];
     let changed = false;
     for (const b of page.boxes) { const k = `${b.task}:${b.r}:${b.c}`; if (k in st.ov) { delete st.ov[k]; changed = true; } }

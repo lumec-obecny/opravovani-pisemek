@@ -137,7 +137,7 @@
     for (const im of page.images || []) {
       const t = test.tasks.find((x) => x.id === im.task);
       const r = imageRect(doc, t && t.img, im);
-      if (r) doc.addImage(t.img, r.fmt, ...P(r.x, r.y), r.w, r.h, 'img-' + t.id, 'FAST');
+      if (r) doc.addImage(t.img, r.fmt, ...P(r.x, r.y), r.w, r.h, 'img-' + t.id + (t.variant != null ? '-v' + t.variant : ''), 'FAST');
     }
     // patička
     font(false); doc.setFontSize(6.5); doc.setTextColor(120);
@@ -165,7 +165,7 @@
           const pair = [sheets[i], sheets[i + 1]];
           // na rubové straně (sudé strany) prohodit pořadí kvůli oboustrannému tisku
           const order = p % 2 === 1 ? [1, 0] : [0, 1];
-          order.forEach((k, slot) => { if (pair[k]) drawSheet(doc, qrgen, test, lay, lay.pages[p], pair[k], slot * 148.5 + 0.25, 0); });
+          order.forEach((k, slot) => { if (pair[k]) { const sl = L.layoutTest(test, pair[k].idx); drawSheet(doc, qrgen, sl.test, sl, sl.pages[p], pair[k], slot * 148.5 + 0.25, 0); } });
           doc.setDrawColor(170); doc.setLineWidth(0.2);
           if (doc.setLineDashPattern) doc.setLineDashPattern([2, 2], 0);
           doc.line(148.5, 0, 148.5, 210);
@@ -174,9 +174,10 @@
       }
     } else {
       for (const s of sheets) {
-        for (const p of lay.pages) {
+        const sl = L.layoutTest(test, s.idx); // u míchaných písemek vlastní pořadí pro každý arch
+        for (const p of sl.pages) {
           if (!first) doc.addPage([pw, ph], 'portrait'); first = false;
-          drawSheet(doc, qrgen, test, lay, p, s, 0, 0);
+          drawSheet(doc, qrgen, sl.test, sl, p, s, 0, 0);
         }
       }
     }

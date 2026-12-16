@@ -21,6 +21,7 @@
   const SIDE = 19;      // okraj obsahu vlevo/vpravo
     const GBOX = 6;       // políčko skupiny
   const ROWN = 6;       // rozteč řádků u číselné odpovědi
+  const SPARE_BASE = 1000; // čísla náhradních archů začínají od 1001
 
   const LETTERS = 'ABCDEFGHIJKLMNOP';
   const letters = (n) => LETTERS.slice(0, n).split('');
@@ -181,9 +182,11 @@
   function structureHash(test) {
     const q = !!test.withQuestions;
     const s = JSON.stringify({
-      v: LAYOUT_VER, p: test.paper, g: (test.groups || ['A', 'B']).length, q,
+      v: LAYOUT_VER, p: test.paper, ...(test.shuffle ? { s: 1 } : {}), g: (test.groups || ['A', 'B']).length, q,
       t: test.tasks.map((t) => {
         const a = [t.id, t.type, t.label, t.options, t.rows, t.cols, t.digits, t.decimals, t.sign, t.height, t.wide, q ? String(t.text || '').trim() : ''];
+        if (test.shuffle && (t.pinned || t.noShuffle)) a.push(t.pinned ? 'p' : '', t.noShuffle ? 'n' : '');
+        if (test.shuffle && Array.isArray(t.variants) && t.variants.length) a.push('v' + t.variants.length, JSON.stringify(t.variants.map((v) => [v.text || '', v.imgH || 0])));
         // obrázek jen pokud je – starší písemky si ponechají stejný otisk (už vytištěné archy jdou dál číst)
         const ih = q ? imageHeight(t) : 0;
         if (ih) a.push(ih);
@@ -222,8 +225,164 @@
     };
   }
 
+  // ---------- míchání úloh a možností pro jednotlivé archy ----------
+  function hashStr(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return h >>> 0;
+  }
+  function rng(seed) { // mulberry32
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function permutation(n, rnd) {
+    const p = Array.from({ length: n }, (_, i) => i);
+    for (let i = n - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; }
+    return p;
+  }
+
+  // Řádky znění otázky označené A, B, C… (kind 'letter'), 1, 2, 3… ('num') nebo a), b)… ('sub').
+  // Vrací indexy řádků jen tehdy, když jich je přesně n a jdou popořadě od prvního označení.
+  const LABEL_RE = {
+    letter: /^([A-P])(\)|\.|:)?(\s+)(\S.*)$/,
+    num: /^(\d{1,2})(\)|\.|:)?(\s+)(\S.*)$/,
+    sub: /^([a-z])(\))(\s+)(\S.*)$/,
+  };
+  const labelAt = (kind, i) => kind === 'letter' ? LETTERS[i] : kind === 'num' ? String(i + 1) : 'abcdefghijklmnopqrstuvwxyz'[i];
+  function labeledLines(lines, kind, n) {
+    if (!n || n < 2) return null;
+    const re = LABEL_RE[kind];
+    const idx = [];
+    lines.forEach((l, i) => {
+      const m = re.exec(l);
+      if (m && m[1] === labelAt(kind, idx.length)) idx.push(i);
+    });
+    return idx.length === n ? idx : null;
+  }
+  // přeskládá označené řádky: na pozici k přijde původní položka perm[k] s novým označením
+  function permuteLines(lines, idx, kind, perm) {
+    const re = LABEL_RE[kind];
+    const parts = idx.map((i) => re.exec(lines[i]));
+    const out = lines.slice();
+    idx.forEach((li, k) => {
+      const src = parts[perm[k]], fmt = parts[k];
+      out[li] = labelAt(kind, k) + (fmt[2] || '') + fmt[3] + src[4];
+    });
+    return out;
+  }
+  // písmena klíče (sloupce) → nové pozice; inv[původní] = nová
+  const remapLetters = (key, inv) => [...key].map((ch) => { const i = LETTERS.indexOf(ch); return i >= 0 && i < inv.length ? LETTERS[inv[i]] : ch; }).join('');
+  const invert = (perm) => { const inv = []; perm.forEach((src, k) => { inv[src] = k; }); return inv; };
+  const mapKeys = (key, fn) => { const o = {}; for (const g of Object.keys(key || {})) o[g] = key[g] ? fn(String(key[g]).toUpperCase().replace(/[\s,;]/g, '')) : key[g]; return o; };
+
+  // Zamíchá možnosti jedné úlohy (jen pokud jsou vypsané v textu otázky)
+  function shuffleTask(t, rnd) {
+    if (t.noShuffle || !t.text) return t;
+    let lines = String(t.text).replace(/\r/g, '').split('\n');
+    let key = t.key;
+    const nt = Object.assign({}, t);
+    if (t.type === 'choice') {
+      const idx = labeledLines(lines, 'letter', t.options || 4);
+      if (idx) {
+        const perm = permutation(idx.length, rnd), inv = invert(perm);
+        lines = permuteLines(lines, idx, 'letter', perm);
+        key = mapKeys(key, (k) => [...remapLetters(k, inv)].sort().join(''));
+      }
+    } else if (t.type === 'yesno' || t.type === 'match') {
+      const n = t.rows || (t.type === 'yesno' ? 1 : 4);
+      const kind = t.type === 'yesno' ? 'sub' : 'num';
+      const ridx = labeledLines(lines, kind, n);
+      if (ridx) {
+        const perm = permutation(n, rnd);
+        lines = permuteLines(lines, ridx, kind, perm);
+        key = mapKeys(key, (k) => perm.map((src) => k[src] || '').join(''));
+      }
+      if (t.type === 'match') {
+        const cidx = labeledLines(lines, 'letter', t.cols || 4);
+        if (cidx) {
+          const perm = permutation(cidx.length, rnd), inv = invert(perm);
+          lines = permuteLines(lines, cidx, 'letter', perm);
+          key = mapKeys(key, (k) => remapLetters(k, inv));
+        }
+      }
+    } else if (t.type === 'order') {
+      const idx = labeledLines(lines, 'letter', t.rows || 4);
+      if (idx) {
+        const perm = permutation(idx.length, rnd), inv = invert(perm);
+        lines = permuteLines(lines, idx, 'letter', perm);
+        key = mapKeys(key, (k) => remapLetters(k, inv));
+      }
+    }
+    nt.text = lines.join('\n');
+    nt.key = key;
+    return nt;
+  }
+
+  // Zadání pro konkrétní arch: při zapnutém míchání má každý arch vlastní pořadí úloh
+  // i možností a tomu odpovídající klíč. Id úloh zůstávají, mění se jen popisky a pořadí.
+  const attemptCache = new Map();
+  // Varianta úlohy pro arch: t.variants = [{ img, text, key }, …] (chybějící pole se berou z úlohy).
+  // Žáci po sobě jdoucí dostanou různé varianty, náhradní archy náhodnou.
+  function pickVariant(test, t, sheet) {
+    const vs = t.variants;
+    if (!Array.isArray(vs) || !vs.length) return t;
+    const n = vs.length;
+    const off = hashStr(test.id + '/' + t.id) % n;
+    const i = sheet < SPARE_BASE ? (sheet - 1 + off) % n : hashStr(test.id + '/' + t.id + '/' + sheet) % n;
+    const v = vs[i] || {};
+    const nt = Object.assign({}, t, { variant: i });
+    for (const k of ['img', 'imgH', 'text', 'key']) if (v[k] != null) nt[k] = v[k];
+    delete nt.variants;
+    return nt;
+  }
+  function buildVariant(test, sheet, attempt) {
+    const rnd = rng(hashStr(test.id + '/' + sheet + '/' + attempt));
+    const numbered = test.tasks.every((t, i) => String(t.label) === String(i + 1));
+    // úlohy s volbou „pevné místo“ zůstávají, ostatní se zamíchají mezi sebou
+    const free = test.tasks.map((t, i) => i).filter((i) => !test.tasks[i].pinned);
+    const perm = attempt >= MAX_ATTEMPTS ? free.slice() : permutation(free.length, rnd).map((k) => free[k]);
+    let f = 0;
+    const order = test.tasks.map((t, i) => t.pinned ? i : perm[f++]);
+    const tasks = order.map((i, pos) => {
+      const nt = shuffleTask(pickVariant(test, test.tasks[i], sheet), rnd);
+      return numbered ? Object.assign({}, nt, { label: String(pos + 1) }) : nt;
+    });
+    return Object.assign({}, test, { tasks, sheetOf: sheet });
+  }
+  const MAX_ATTEMPTS = 12;
+  function forSheet(test, sheet) {
+    if (!test.shuffle || !test.withQuestions || sheet == null || !test.tasks.length) return test;
+    // pořadí závisí jen na struktuře zadání, ne na klíči či bodech → stačí si pamatovat číslo pokusu
+    const sig = test.id + '|' + structureHash(test) + '|' + sheet;
+    let attempt = attemptCache.get(sig);
+    if (attempt == null) {
+      const base = layoutCore(test).pages.length;
+      attempt = MAX_ATTEMPTS;
+      // počet stran musí zůstat stejný jako u nezamíchaného zadání
+      for (let a = 0; a < MAX_ATTEMPTS; a++) if (layoutCore(buildVariant(test, sheet, a)).pages.length === base) { attempt = a; break; }
+      if (attemptCache.size > 2000) attemptCache.clear();
+      attemptCache.set(sig, attempt);
+    }
+    return buildVariant(test, sheet, attempt);
+  }
+
+  // Rozvržení archu; u míchaných písemek je potřeba číslo archu (bez něj nezamíchaná předloha)
+  function layoutTest(test, sheet) {
+    const st = forSheet(test, sheet);
+    const lay = layoutCore(st);
+    lay.ver = structureHash(test);
+    lay.test = st;
+    return lay;
+  }
+
   // Rozvržení celé písemky → seznam stran se souřadnicemi všech prvků
-  function layoutTest(test) {
+  function layoutCore(test) {
     const paper = test.paper === 'A5' ? 'A5' : 'A4';
     const hasGroups = (test.groups || ['A', 'B']).length > 1;
     const f0 = pageFrame(paper, 0, hasGroups);
@@ -312,7 +471,7 @@
     return { testId: m[1], ver: m[2], sheet: +m[3], page: +m[4] - 1 };
   }
 
-  const api = { PAPER, TYPES, B, wrap, imageHeight, LAYOUT_VER, letters, gridSpec, layoutTest, structureHash, qrPayload, parsePayload, isManual, SPARE_BASE: 1000 };
+  const api = { PAPER, TYPES, B, wrap, imageHeight, LAYOUT_VER, letters, gridSpec, layoutTest, forSheet, structureHash, qrPayload, parsePayload, isManual, SPARE_BASE };
   root.Layout = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);
