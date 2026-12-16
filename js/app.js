@@ -195,6 +195,7 @@ function taskRow(test, t, i) {
       <label class="p">výška obrázku (mm)<input type="number" inputmode="decimal" data-f="imgH" value="${esc(Layout.imageHeight(t))}" min="5" max="200" step="1" ${dis}></label>
       <button class="small danger" data-act="taskImgDel" ${dis}>Odebrat obrázek</button>` : `<button class="small" data-act="taskImg" ${dis}>Přidat obrázek (vzorec, schéma…)</button>`}</div>` : ''}
     <div class="task-err">${groups.map((g) => Scoring.keyError(t, t.key[g])).filter(Boolean).map(esc).join(' · ')}</div>
+    ${Array.isArray(t.variants) && t.variants.length ? `<p class="note">Úloha má ${t.variants.length} variant (žáci dostanou různé vzorce${test.shuffle ? '' : ' – projeví se jen při zapnutém míchání'}). Zobrazená je předloha, varianty se upravují novým importem.</p>` : ''}
     <div class="task-more" hidden>
       <label class="p">označení<input data-f="label" value="${esc(t.label)}" ${dis} maxlength="4"></label>
       ${Layout.isManual(t) ? '' : `<label class="p">záporné body za chybu<input type="number" inputmode="decimal" data-f="penalty" value="${esc(t.penalty || 0)}" min="0" step="0.5"></label>`}

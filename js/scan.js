@@ -14,7 +14,7 @@ const Reader = {
       const lay = Layout.layoutTest(t);
       out[t.id] = { ver: lay.ver, pages: lay.pages };
       // míchané písemky: každý arch má jiné rozvržení, worker si ho dopočítá podle čísla archu
-      if (t.shuffle && t.withQuestions) out[t.id].test = Object.assign({}, t, { students: [], tasks: t.tasks.map((x) => Object.assign({}, x, { img: x.img ? 'x' : '' })) });
+      if (t.shuffle && t.withQuestions) out[t.id].test = Object.assign({}, t, { students: [], tasks: t.tasks.map((x) => Object.assign({}, x, { img: x.img ? 'x' : '', variants: x.variants && x.variants.map((v) => Object.assign({}, v, v.img ? { img: 'x' } : {})) })) });
     }
     this.worker.postMessage({ type: 'tests', tests: out });
   },

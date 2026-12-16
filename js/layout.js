@@ -21,6 +21,7 @@
   const SIDE = 19;      // okraj obsahu vlevo/vpravo
     const GBOX = 6;       // políčko skupiny
   const ROWN = 6;       // rozteč řádků u číselné odpovědi
+  const SPARE_BASE = 1000; // čísla náhradních archů začínají od 1001
 
   const LETTERS = 'ABCDEFGHIJKLMNOP';
   const letters = (n) => LETTERS.slice(0, n).split('');
@@ -185,6 +186,7 @@
       t: test.tasks.map((t) => {
         const a = [t.id, t.type, t.label, t.options, t.rows, t.cols, t.digits, t.decimals, t.sign, t.height, t.wide, q ? String(t.text || '').trim() : ''];
         if (test.shuffle && (t.pinned || t.noShuffle)) a.push(t.pinned ? 'p' : '', t.noShuffle ? 'n' : '');
+        if (test.shuffle && Array.isArray(t.variants) && t.variants.length) a.push('v' + t.variants.length, JSON.stringify(t.variants.map((v) => [v.text || '', v.imgH || 0])));
         // obrázek jen pokud je – starší písemky si ponechají stejný otisk (už vytištěné archy jdou dál číst)
         const ih = q ? imageHeight(t) : 0;
         if (ih) a.push(ih);
@@ -325,6 +327,20 @@
   // Zadání pro konkrétní arch: při zapnutém míchání má každý arch vlastní pořadí úloh
   // i možností a tomu odpovídající klíč. Id úloh zůstávají, mění se jen popisky a pořadí.
   const attemptCache = new Map();
+  // Varianta úlohy pro arch: t.variants = [{ img, text, key }, …] (chybějící pole se berou z úlohy).
+  // Žáci po sobě jdoucí dostanou různé varianty, náhradní archy náhodnou.
+  function pickVariant(test, t, sheet) {
+    const vs = t.variants;
+    if (!Array.isArray(vs) || !vs.length) return t;
+    const n = vs.length;
+    const off = hashStr(test.id + '/' + t.id) % n;
+    const i = sheet < SPARE_BASE ? (sheet - 1 + off) % n : hashStr(test.id + '/' + t.id + '/' + sheet) % n;
+    const v = vs[i] || {};
+    const nt = Object.assign({}, t, { variant: i });
+    for (const k of ['img', 'imgH', 'text', 'key']) if (v[k] != null) nt[k] = v[k];
+    delete nt.variants;
+    return nt;
+  }
   function buildVariant(test, sheet, attempt) {
     const rnd = rng(hashStr(test.id + '/' + sheet + '/' + attempt));
     const numbered = test.tasks.every((t, i) => String(t.label) === String(i + 1));
@@ -334,7 +350,7 @@
     let f = 0;
     const order = test.tasks.map((t, i) => t.pinned ? i : perm[f++]);
     const tasks = order.map((i, pos) => {
-      const nt = shuffleTask(test.tasks[i], rnd);
+      const nt = shuffleTask(pickVariant(test, test.tasks[i], sheet), rnd);
       return numbered ? Object.assign({}, nt, { label: String(pos + 1) }) : nt;
     });
     return Object.assign({}, test, { tasks, sheetOf: sheet });
@@ -455,7 +471,7 @@
     return { testId: m[1], ver: m[2], sheet: +m[3], page: +m[4] - 1 };
   }
 
-  const api = { PAPER, TYPES, B, wrap, imageHeight, LAYOUT_VER, letters, gridSpec, layoutTest, forSheet, structureHash, qrPayload, parsePayload, isManual, SPARE_BASE: 1000 };
+  const api = { PAPER, TYPES, B, wrap, imageHeight, LAYOUT_VER, letters, gridSpec, layoutTest, forSheet, structureHash, qrPayload, parsePayload, isManual, SPARE_BASE };
   root.Layout = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : globalThis);

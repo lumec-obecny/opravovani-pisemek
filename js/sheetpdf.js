@@ -137,7 +137,7 @@
     for (const im of page.images || []) {
       const t = test.tasks.find((x) => x.id === im.task);
       const r = imageRect(doc, t && t.img, im);
-      if (r) doc.addImage(t.img, r.fmt, ...P(r.x, r.y), r.w, r.h, 'img-' + t.id, 'FAST');
+      if (r) doc.addImage(t.img, r.fmt, ...P(r.x, r.y), r.w, r.h, 'img-' + t.id + (t.variant != null ? '-v' + t.variant : ''), 'FAST');
     }
     // patička
     font(false); doc.setFontSize(6.5); doc.setTextColor(120);
