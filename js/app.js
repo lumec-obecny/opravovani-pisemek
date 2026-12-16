@@ -105,7 +105,8 @@ async function loadCtx(test) {
   for (const [sheet, o] of bySheet) {
     o.st = states[sheet] || { testId: test.id, sheet, ov: {}, manual: {} };
     o.st.ov = o.st.ov || {}; o.st.manual = o.st.manual || {};
-    o.ev = Scoring.evaluate(test, lay, o.pages, o.st);
+    sheetLay(test, o);
+    o.ev = Scoring.evaluate(o.test, o.lay, o.pages, o.st);
   }
   const studentSheet = new Map();
   for (const [sheet, o] of bySheet) if (sheet < Layout.SPARE_BASE) studentSheet.set(sheet, sheet);
@@ -113,9 +114,16 @@ async function loadCtx(test) {
   S.ctx = { test, lay, bySheet, states, studentSheet };
   return S.ctx;
 }
+// rozvržení a zadání konkrétního archu (u míchaných písemek má každý arch jiné)
+function sheetLay(test, o) {
+  o.lay = Layout.layoutTest(test, o.sheet);
+  o.test = o.lay.test;
+  return o.lay;
+}
 async function refreshSheet(sheet) {
   const c = S.ctx; const o = c.bySheet.get(sheet);
-  o.ev = Scoring.evaluate(c.test, c.lay, o.pages, o.st);
+  sheetLay(c.test, o);
+  o.ev = Scoring.evaluate(o.test, o.lay, o.pages, o.st);
   await Data.saveSheetState(o.st);
   c.states[sheet] = o.st;
   c.studentSheet.clear();
@@ -191,6 +199,8 @@ function taskRow(test, t, i) {
       <label class="p">označení<input data-f="label" value="${esc(t.label)}" ${dis} maxlength="4"></label>
       ${Layout.isManual(t) ? '' : `<label class="p">záporné body za chybu<input type="number" inputmode="decimal" data-f="penalty" value="${esc(t.penalty || 0)}" min="0" step="0.5"></label>`}
       ${test.withQuestions && t.type !== 'word' && t.type !== 'open' ? `<label class="p chk"><input type="checkbox" data-f="wide" ${t.wide ? 'checked' : ''} ${dis}>přes celou šířku archu</label>` : ''}
+      ${test.shuffle && test.withQuestions ? `<label class="p chk"><input type="checkbox" data-f="pinned" ${t.pinned ? 'checked' : ''} ${dis}>pevné místo (nemíchat pořadí)</label>
+      <label class="p chk"><input type="checkbox" data-f="noShuffle" ${t.noShuffle ? 'checked' : ''} ${dis}>nemíchat možnosti</label>` : ''}
       ${multi && t.type !== 'numeric' ? `<label class="p chk"><input type="checkbox" data-f="partial" ${t.partial ? 'checked' : ''}>${t.type === 'choice' ? 'víc správných: částečné body' : 'body za každou správnou položku'}</label>` : ''}
       <span class="grow"></span>
       <button class="small" data-act="taskUp" ${dis || (i === 0 ? 'disabled' : '')}>↑</button>
@@ -219,6 +229,7 @@ async function tabEdit(ctx) {
         <select data-tf="paper" ${lk ? 'disabled' : ''}><option value="A4" ${test.paper === 'A4' ? 'selected' : ''}>A4</option><option value="A5" ${test.paper === 'A5' ? 'selected' : ''}>A5</option></select></label>
     </div>
     <label class="chk"><input type="checkbox" data-tf="withQuestions" ${test.withQuestions ? 'checked' : ''} ${lk ? 'disabled' : ''}> Tisknout znění otázek přímo na arch (žáci pak nepotřebují zvláštní papír se zadáním)</label>
+    ${test.withQuestions ? `<label class="chk"><input type="checkbox" data-tf="shuffle" ${test.shuffle ? 'checked' : ''} ${lk ? 'disabled' : ''}> Zamíchat pro každého žáka pořadí úloh a možností (míchají se řádky v otázce začínající A, B, C… / 1, 2, 3… / a), b)…; náhled níže je nezamíchaný)</label>` : ''}
     <label class="chk"><input type="checkbox" data-tf="minZero" ${test.minZero !== false ? 'checked' : ''}> Úloha nemůže mít méně než 0 bodů (při záporných bodech za chybu)</label>
   </section>
 
@@ -295,10 +306,11 @@ async function onEditInput(e) {
     if (f === 'groups') test.groups = el.value === 'A' ? ['A'] : ['A', 'B'];
     else if (f === 'minZero') test.minZero = el.checked;
     else if (f === 'withQuestions') test.withQuestions = el.checked;
+    else if (f === 'shuffle') test.shuffle = el.checked;
     else test[f] = el.value;
     await Data.saveTest(test);
     if (f === 'name') $('.bar h1').textContent = test.name || 'Nová písemka';
-    if (['groups', 'paper', 'withQuestions'].includes(f) && e.type === 'change') { S.ctx.lay = Layout.layoutTest(test); await tabEdit(S.ctx); }
+    if (['groups', 'paper', 'withQuestions', 'shuffle'].includes(f) && e.type === 'change') { S.ctx.lay = Layout.layoutTest(test); await tabEdit(S.ctx); }
     return;
   }
   const row = el.closest('.task');
@@ -316,7 +328,7 @@ async function onEditInput(e) {
     const nt = newTask(el.value, 0);
     Object.assign(t, nt, { id: t.id, label: t.label, key: { A: '', B: '' } });
     structural = true;
-  } else if (el.type === 'checkbox') { t[f] = el.checked; structural = ['sign', 'wide'].includes(f); }
+  } else if (el.type === 'checkbox') { t[f] = el.checked; structural = ['sign', 'wide', 'pinned', 'noShuffle'].includes(f); }
   else if (el.type === 'number') {
     if (el.value === '') return;
     let v = +el.value;
@@ -504,7 +516,8 @@ async function startCamera() {
       const o = ctx.bySheet.get(rec.sheet);
       o.st.ov = o.st.ov || {}; o.st.manual = o.st.manual || {};
       o.pages[rec.page] = rec;
-      o.ev = Scoring.evaluate(test, ctx.lay, o.pages, o.st);
+      sheetLay(test, o);
+      o.ev = Scoring.evaluate(o.test, o.lay, o.pages, o.st);
       if (rec.sheet < Layout.SPARE_BASE) ctx.studentSheet.set(rec.sheet, rec.sheet);
       const have = o.pages.filter(Boolean).length;
       let note = '';
@@ -547,6 +560,11 @@ function taskRect(page, taskId) {
   return { x: Math.max(0, x0), y: Math.max(0, y0), w: Math.min(page.w, x1) - Math.max(0, x0), h: y1 - y0 };
 }
 function pageOfTask(lay, taskId) { return lay.pages.find((p) => p.taskIds.includes(taskId)); }
+// číslo úlohy, jak je vytištěné na archu (u míchaných písemek se liší)
+function sheetLabel(o, t) {
+  const x = o && o.test && o.test.tasks.find((y) => y.id === t.id);
+  return x && String(x.label) !== String(t.label) ? `${t.label} (na archu ${x.label})` : String(t.label);
+}
 
 function drawOverlay(canvas, page, o, test, onlyTask) {
   const RES = 5, rect = canvas._rect;
@@ -648,20 +666,20 @@ async function tabReview(ctx) {
   }
   // nejasné
   for (const { o, t } of amb) {
-    const page = pageOfTask(lay, t.id);
+    const page = pageOfTask(o.lay, t.id);
     const rect = taskRect(page, t.id);
     const item = document.createElement('div'); item.className = 'rev-item';
-    item.innerHTML = `<div class="rev-name">${esc(sheetName(test, o.sheet, ctx.states))} – úloha ${esc(t.label)}</div><div class="rev-img"></div>
+    item.innerHTML = `<div class="rev-name">${esc(sheetName(test, o.sheet, ctx.states))} – úloha ${esc(sheetLabel(o, t))}</div><div class="rev-img"></div>
       <div class="row"><button class="primary" data-act="confirmAmb" data-sheet="${o.sheet}" data-task="${t.id}">Potvrdit takto</button></div>`;
     $('#revAmb').appendChild(item);
     const c = await cropCanvas(o.pages[page.index].key, rect, 1.1);
     // návrh: slabé → označené, téměř plné → zrušené
-    drawOverlay(c, page, o, test, t.id);
+    drawOverlay(c, page, o, o.test, t.id);
     c.addEventListener('click', async (e) => {
       const b = boxAt(page, rect, c, e, t.id); if (!b) return;
       await cycleBox(o, b);
       const c2 = await cropCanvas(o.pages[page.index].key, rect, 1.1);
-      drawOverlay(c2, page, o, test, t.id);
+      drawOverlay(c2, page, o, o.test, t.id);
       c.getContext('2d').drawImage(c2, 0, 0);
     });
     $('.rev-img', item).appendChild(c);
@@ -670,9 +688,7 @@ async function tabReview(ctx) {
 }
 
 async function renderManual(ctx, t, all) {
-  const test = ctx.test, lay = ctx.lay;
-  const page = pageOfTask(lay, t.id);
-  const w = page.writes.find((x) => x.task === t.id);
+  const test = ctx.test;
   const box = $('#revManual');
   const groups = test.groups || ['A', 'B'];
   const keyTxt = groups.map((g) => (t.key[g] || '').trim() ? `${groups.length > 1 ? g + ': ' : ''}${esc(t.key[g])}` : '').filter(Boolean).join(' · ');
@@ -684,8 +700,10 @@ async function renderManual(ctx, t, all) {
     <p class="muted">${isTouch ? '' : 'Tip: klávesami 0–9 zadáte body (½ = klávesa ,) a přejdete na dalšího žáka. '}Body se ukládají hned.</p>
     <div class="mlist"></div>`;
   const list = $('.mlist', box);
-  const items = all.filter((o) => o.pages[page.index]);
+  const items = all.filter((o) => o.pages[pageOfTask(o.lay, t.id).index]);
   for (const o of items) {
+    const page = pageOfTask(o.lay, t.id);
+    const w = page.writes.find((x) => x.task === t.id);
     const cur = o.st.manual[t.id];
     const item = document.createElement('div');
     item.className = 'm-item' + (cur != null && cur !== '' ? ' done' : '');
@@ -798,7 +816,7 @@ async function exportExcel() {
 
 // ----- detail archu -----
 async function openSheet(sheet) {
-  const ctx = S.ctx, test = ctx.test, lay = ctx.lay;
+  const ctx = S.ctx, test = ctx.test;
   const o = ctx.bySheet.get(sheet);
   if (!o) return;
   const groups = test.groups || ['A', 'B'];
@@ -810,7 +828,7 @@ async function openSheet(sheet) {
       ${groups.length > 1 ? `<label>Skupina <select id="sdGroup"><option value="">podle archu (${o.ev.group && !o.st.group ? o.ev.group : esc(o.ev.groupIssue || '–')})</option>${groups.map((g) => `<option ${o.st.group === g ? 'selected' : ''}>${g}</option>`).join('')}</select></label>` : ''}
       ${sheet >= Layout.SPARE_BASE ? `<label>Žák <select id="sdStudent"><option value="">– nepřiřazeno –</option>${free.map((s) => `<option value="${s.idx}" ${o.st.student === s.idx ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>` : ''}
     </div>
-    ${manual.length ? `<div class="sd-man">${manual.map((t) => `<label>Úloha ${esc(t.label)} (max ${fmt(t.points)}) <input type="number" class="sdM" data-task="${t.id}" min="0" max="${t.points}" step="0.5" value="${esc(o.st.manual[t.id] ?? '')}"></label>`).join('')}</div>` : ''}
+    ${manual.length ? `<div class="sd-man">${manual.map((t) => `<label>Úloha ${esc(sheetLabel(o, t))} (max ${fmt(t.points)}) <input type="number" class="sdM" data-task="${t.id}" min="0" max="${t.points}" step="0.5" value="${esc(o.st.manual[t.id] ?? '')}"></label>`).join('')}</div>` : ''}
     <p class="muted">Klepnutím na políčko opravíte, jak bylo přečteno (označeno → zrušeno → prázdné). Fialová tečka = ručně změněno.</p>
     <div class="sd-pages"></div>
     <p class="row"><button class="danger small" data-sd="delScan">Smazat sken tohoto archu</button> <button class="small" data-sd="resetOv">Zrušit ruční změny políček</button></p>`;
@@ -820,13 +838,13 @@ async function openSheet(sheet) {
     onOpen: async (w, close) => {
       const draw = async () => {
         const box = $('.sd-pages', w); box.innerHTML = '';
-        for (const p of lay.pages) {
+        for (const p of o.lay.pages) {
           const scan = o.pages[p.index];
           if (!scan) { box.insertAdjacentHTML('beforeend', `<p class="note warn">Strana ${p.index + 1} není naskenovaná.</p>`); continue; }
           const rect = { x: 0, y: 0, w: p.w, h: p.h };
           const c = await cropCanvas(scan.key, rect, 1);
           c.style.width = '100%';
-          drawOverlay(c, p, o, test);
+          drawOverlay(c, p, o, o.test);
           c.addEventListener('click', async (e) => {
             const b = boxAt(p, rect, c, e); if (!b) return;
             await cycleBox(o, b); dirty = true; await draw(); head();
@@ -1066,7 +1084,7 @@ document.addEventListener('click', async (e) => {
     case 'confirmAmb': {
       const o = S.ctx.bySheet.get(+a.dataset.sheet); const tid = a.dataset.task;
       const scanFills = {};
-      S.ctx.lay.pages.forEach((p) => { const sc = o.pages[p.index]; if (sc) p.boxes.forEach((b, i) => { scanFills[`${b.task}:${b.r}:${b.c}`] = sc.fills[i]; }); });
+      o.lay.pages.forEach((p) => { const sc = o.pages[p.index]; if (sc) p.boxes.forEach((b, i) => { scanFills[`${b.task}:${b.r}:${b.c}`] = sc.fills[i]; }); });
       for (const [k, st] of Object.entries(o.ev.states)) if (k.startsWith(tid + ':') && st === 3) o.st.ov[k] = scanFills[k] >= 0.5 ? 2 : 1;
       await refreshSheet(o.sheet);
       a.closest('.rev-item').classList.add('resolved'); a.closest('.row').innerHTML = '<b>Potvrzeno</b>'; updateBadges(); return;

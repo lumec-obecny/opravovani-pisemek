@@ -23,7 +23,7 @@ self.onmessage = (e) => {
       const qquad = q.quad.map((pt) => [pt.x, pt.y]);
       const t = tests[p.testId];
       if (!t) { results.push({ type: 'unknown', p, quad: qquad }); continue; }
-      const page = t.pages[p.page];
+      const page = (t.test ? Layout.layoutTest(t.test, p.sheet) : t).pages[p.page];
       if (t.ver !== p.ver || !page) { results.push({ type: 'version', p, quad: qquad }); continue; }
       const key = `${p.testId}|${p.sheet}|${p.page}`;
       if (m.skip && m.skip.includes(key)) { results.push({ type: 'dup', p, quad: qquad }); continue; }
